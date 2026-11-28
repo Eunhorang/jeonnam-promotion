@@ -44,12 +44,37 @@ function rows(kind, list, items, headCells, rowFn, emptyText, addLabel) {
   const body = items.length
     ? items.map((it) => `<div class="r" role="listitem">${rowFn(it)}</div>`).join('')
     : `<p class="r-empty">${esc(emptyText)}</p>`;
-  return `<div class="rows rows-${kind}" role="list"><div class="rhead" aria-hidden="true">${hd}</div>${body}</div>
+  return `<div class="rows rows-${kind}" role="list">${items.length ? `<div class="rhead" aria-hidden="true">${hd}</div>` : ''}${body}</div>
     <div class="card-foot">${addBtn(list, addLabel)}</div>`;
 }
 
 function notes(items) {
   return `<ul class="notes">${items.map((t) => `<li>${t}</li>`).join('')}</ul>`;
+}
+
+// 구역 이동 줄: 카드가 여럿인 화면에서 주소(#/화면/구역)로 바로 가고, 지금 주소가 가리키는 구역을 밝힌다.
+function secnav(view, items) {
+  const anchor = decodeURIComponent(location.hash || '').replace(/^#\/?/, '').split('/')[1] || '';
+  const li = items.map(([id, label]) => `<li><a href="#/${view}/${id}" data-sec="sec-${id}"${id === anchor ? ' aria-current="location"' : ''}>${esc(label)}</a></li>`).join('');
+  return `<nav class="secnav" aria-label="이 화면의 구역"><ul>${li}</ul></nav>`;
+}
+
+// 같은 주소를 다시 누르면 hashchange가 일어나지 않으니 그 구역으로 직접 옮긴다.
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href^="#/"]');
+    if (!a || a.getAttribute('href') !== location.hash) return;
+    const id = a.dataset.sec || `sec-${a.getAttribute('href').split('/')[2] || ''}`;
+    const t = document.getElementById(id);
+    if (!t) return;
+    e.preventDefault();
+    t.scrollIntoView({ block: 'start' });
+  });
+}
+
+// 카드 아래 소계 줄: 이름 | 계산식 | 점수 / 상한
+function sumLine(label, calc, value, cap) {
+  return `<p class="sum-line"><span class="sum-label">${esc(label)}</span><span class="sum-calc">${calc}</span><span class="sum-val num"><b>${value}</b>${cap ? `<span class="sum-cap"> / ${cap}</span>` : ''}</span></p>`;
 }
 
 const rate = (r) => `월 ${r[0]}점(일 ${r[1]}점)`;
@@ -343,7 +368,7 @@ const overview = {
         const range = `${c.low.toFixed(1)}~${c.high.toFixed(1)}`;
         const dl = !has ? dash()
           : `${Math.abs(diff) < 0.005 ? '<span class="zero">0.00</span>'
-            : `<span class="${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '+' : '−'}${Math.abs(diff).toFixed(2)}</span>`}<span class="standing">${CUT_STANDING[cutStanding(r.total, c)]}</span>`;
+            : `<span${current ? ` class="${diff > 0 ? 'up' : 'down'}"` : ''}>${diff > 0 ? '+' : '−'}${Math.abs(diff).toFixed(2)}</span>`}<span class="standing">${CUT_STANDING[cutStanding(r.total, c)]}</span>`;
         return `<tr${current ? ' aria-current="true" class="current"' : ''}>
           <th scope="row">${date(r.evalDate)}${current ? '<span class="now">보는 중</span>' : ''}</th>
           <td class="num hide-s">${c.max.toFixed(3)}</td>
@@ -407,10 +432,11 @@ const overview = {
   render(S, R) {
     const o = (k, opt) => slot(this, k, S, R, opt);
     return `${head(this, S, R, '평정 총괄')}
+      ${secnav('overview', [['proj', '기준일별 전망'], ['cut', '예상 컷트라인'], ['remain', '남은 점수']])}
       ${o('start')}
       ${card('', o('phone', { cls: 'ps' }), { cls: 'phone-only' })}
       ${o('warnings')}
-      ${card('기준일별 전망', o('projection') + o('projNotes'), { id: 'sec-proj', caption: `<span data-out="projCaption">${this.outs.projCaption(S)}</span> 줄을 누르면 그 기준일로 바꿔 봐요.` })}
+      ${card('기준일별 전망', o('projection') + o('projNotes'), { id: 'sec-proj', caption: `<span data-out="projCaption">${this.outs.projCaption(S)}</span> 줄을 누르면 그 기준일로 바꿔 볼 수 있어요.` })}
       ${card('기준일별 예상 컷트라인', o('cutline') + o('cutMethod'), { id: 'sec-cut', caption: '공개된 컷 점수가 없어서 기준일 만점에서 컷 근처 후보가 흔히 덜 채우는 몫을 빼 어림했어요. 실제 컷과는 1점 넘게 차이 날 수도 있으니 참고로만 보세요.' })}
       ${card('남은 점수와 채우는 길', o('remaining'), { id: 'sec-remain', caption: '상한까지 남은 항목이에요. 채우는 길은 지금 배점으로 어림한 기간과 횟수예요.' })}`;
   },
@@ -582,11 +608,11 @@ const training = {
       const t = R.training;
       if (t.excluded) return '<p class="calc-line">1정 자격연수 성적을 빼고 계산하고 있어요. 연수성적평정 만점은 21점이 돼요.</p>';
       if (t.qualUsed === null || t.qualUsed === undefined) return '';
-      const formula = `9 − (100 − ${t.qualUsed}) × 0.025`;
-      return `<p class="calc-line"><b class="num">${f3(t.qual)}</b>점 <span class="muted">= ${formula}</span>${t.qualNote ? `<span class="muted"> · ${esc(t.qualNote)}</span>` : ''}</p>`;
+      const formula = `9 − (100 − ${t.qualUsed}) × 0.025${t.qualNote ? ` · ${esc(t.qualNote)}` : ''}`;
+      return sumLine('자격연수', formula, f3(t.qual), '9');
     },
     jobWin(S, R) {
-      return `${date(R.training.winStart)}부터 기준일까지 이수한 60시간 이상 연수에서 3개를 쓰는데 성적이 가장 좋은 1개는 환산성적으로, 나머지 2개는 이수 실적으로 6점씩 받아요.`;
+      return `${date(R.training.winStart)}부터 기준일까지 이수한 60시간 이상 연수 3개를 써요. 성적이 가장 좋은 1개는 환산성적으로, 나머지 2개는 이수 실적으로 6점씩 받아요.`;
     },
     jobRow(S, R, id) {
       const c = R.training.courses.find((x) => x.id === id);
@@ -601,7 +627,7 @@ const training = {
     },
     research(S, R) {
       const t = R.training;
-      return `<p class="calc-line">연구대회 ${f4(t.contest)}점 + 학위 ${f4(t.degree)}점 → <b class="num">${f3(t.research)}</b>점 <span class="muted">(3점까지)</span></p>`;
+      return sumLine('연구실적', `연구대회 ${f4(t.contest)} + 학위 ${f4(t.degree)}`, f3(t.research), '3');
     },
     contestRow(S, R, id) {
       const c = S.training.contests.find((x) => x.id === id);
@@ -642,8 +668,9 @@ const training = {
         <span class="rv num" data-out="contestRow:${esc(c.id)}">${this.outs.contestRow(S, R, c.id)}</span>
         ${removeBtn(CL, c.id, '이 입상 실적')}`,
       '아직 넣은 연구대회 입상 실적이 없어요.', '입상 실적 추가');
-    const degree = `<div class="form-grid">${cell('학위', selectInput({ path: 'training.degree' }, t.degree, DEGREE_OPTS), 'f-wide')}</div>`;
+    const degree = `<div class="form-grid">${cell('학위', selectInput({ path: 'training.degree' }, t.degree, DEGREE_OPTS), 'f-wide label-hidden')}</div>`;
     return `${head(this, S, R, '연수성적평정')}
+      ${secnav('training', [['qual', '1정 자격연수'], ['job', '직무연수'], ['research', '연구실적'], ['howto', '계산 방법']])}
       ${card('', o('kpi'), { cls: 'card-kpi' })}
       ${card('1급 정교사 자격연수', qualBody, { id: 'sec-qual', caption: '9 − (100 − 성적) × 0.025로 계산해요. 만점의 8할 미만이거나 성적이 없으면 80점으로 봐요.' })}
       ${card('직무연수', jobList, { id: 'sec-job', caption: `<span data-out="jobWin">${this.outs.jobWin(S, R)}</span>` })}
@@ -653,7 +680,7 @@ const training = {
         `연구대회 1인 입상: 전국 1등급 ${TRAINING.contest.전국[1]}, 2등급 ${TRAINING.contest.전국[2]}, 3등급 ${TRAINING.contest.전국[3]} / 시·도 1등급 ${TRAINING.contest.시도[1]}, 2등급 ${TRAINING.contest.시도[2]}, 3등급 ${TRAINING.contest.시도[3]}. 함께 입상하면 2명 7할, 3명 5할, 4명 이상 3할이에요.`,
         '연수성적에 쓴 직무연수 3개는 공통가산점의 연수이수학점에 다시 넣을 수 없어요.',
         '2026. 9. 11. 입법예고안은 1정 자격연수 성적을 2029. 12. 31.까지만 반영하는 내용이에요. \'반영하지 않는 경우로 계산\'을 고르면 그 뒤 평정의 점수를 어림해 볼 수 있어요.',
-      ]), { cls: 'card-notes' })}`;
+      ]), { id: 'sec-howto', cls: 'card-notes' })}`;
   },
 };
 
@@ -739,12 +766,12 @@ const bonusCommon = {
       const it = R.bonus.items.credit;
       const y4 = Math.max(0, num(S.bonus.credits.years4) || 0);
       const ex = Math.max(0, num(S.bonus.credits.extra) || 0);
-      return `<p class="calc-line">${y4}년 × ${COMMON.credit.perYear} + ${ex}학점 × ${COMMON.credit.perCredit} → <b class="num">${f4(it.v)}</b>점 <span class="muted">(${it.cap.toFixed(2)}점까지)</span></p>`;
+      return sumLine('연수이수학점', `${y4}년 × ${COMMON.credit.perYear} + ${ex}학점 × ${COMMON.credit.perCredit}`, f4(it.v), it.cap.toFixed(2));
     },
     violence(S, R) {
       const it = R.bonus.items.violence;
       const y = Math.max(0, num(S.bonus.violence.years) || 0);
-      return `<p class="calc-line">${y}년 × ${COMMON.violence.perYear} → <b class="num">${f4(it.v)}</b>점 <span class="muted">(${it.cap.toFixed(2)}점까지)</span></p>`;
+      return sumLine('학교폭력 예방·대응', `${y}년 × ${COMMON.violence.perYear}`, f4(it.v), it.cap.toFixed(2));
     },
     row(S, R, id) {
       return rowPts(ptsOf(R.bonus.items.abroad.rows, id));
@@ -769,6 +796,7 @@ const bonusCommon = {
         ${removeBtn(L, p.id, '이 파견 기간')}`,
       '파견 근무가 없으면 비워 두세요.', '파견 기간 추가');
     return `${head(this, S, R, '공통가산점')}
+      ${secnav('bonus-common', [['credit', '연수이수학점'], ['violence', '학교폭력 예방·대응'], ['abroad', '재외국민교육기관'], ['moe', '연구학교(교육부)']])}
       ${card('', o('kpi'), { cls: 'card-kpi' })}
       ${card('연수이수학점', creditBody, { id: 'sec-credit', caption: `1학점(15시간)에 ${COMMON.credit.perCredit}점, 학년도마다 ${COMMON.credit.perYear}점까지, 모두 ${COMMON.credit.cap}점까지예요. 연수성적에 쓴 직무연수 3개는 빼고 세요.` })}
       ${card('학교폭력 예방·대응', violenceBody, { id: 'sec-violence', caption: `실적을 인정받은 학년도마다 ${COMMON.violence.perYear}점, ${COMMON.violence.cap.toFixed(1)}점까지예요.` })}
@@ -845,6 +873,7 @@ const bonusArea = {
     const isl = ISLAND.rate;
     const s3 = RURAL.seg3Rate;
     return `${head(this, S, R, '도서·벽지와 농어촌')}
+      ${secnav('bonus-area', [['island', '도서·벽지'], ['rural', '농어촌·시지역'], ['howto', '계산 방법']])}
       ${card('', o('kpi'), { cls: 'card-kpi' })}
       ${card('도서·벽지 학교', islandList, { id: 'sec-island', caption: '급지는 근무한 때의 도서·벽지 지정 고시를 따라요.' })}
       ${card('농어촌·시지역 학교', ruralList, { id: 'sec-rural', caption: '2026. 3. 1.부터 급지가 1~6급지로 바뀌었어요. 그 전후로 급지가 다르면 기간을 나눠 넣으세요.' })}
@@ -853,7 +882,7 @@ const bonusArea = {
         `농어촌: 2013. 2. 28.까지 급지 없이 월 ${RURAL.seg1Rate[0]}점, 2013. 3. 1.~2026. 2. 28. 1급지 ${RURAL.seg2Rate[1][0]}, 2급지 ${RURAL.seg2Rate[2][0]}, 3급지 ${RURAL.seg2Rate[3][0]}점.`,
         `2026. 3. 1.부터 1급지 월 ${s3[1][0]}, 2급지 ${s3[2][0]}, 3급지 ${s3[3][0]}, 4급지 ${s3[4][0]}, 5급지 ${s3[5][0]}, 6급지 ${s3[6][0]}점이에요.`,
         `농어촌 상한은 2028. 2. 29. 평정까지 ${RURAL.capBefore.toFixed(1)}점, 그 뒤 평정부터 ${RURAL.capAfter.toFixed(1)}점이에요. 시지역 균형발전학교(4~6급지)는 그 안에서 ${RURAL.cityCap.toFixed(1)}점까지예요.`,
-      ]), { cls: 'card-notes' })}`;
+      ]), { id: 'sec-howto', cls: 'card-notes' })}`;
   },
 };
 
@@ -1018,6 +1047,7 @@ const bonusEtc = {
         <label class="cell"><span class="cl">더목 · 학교교육력 증진 유공교원(해)</span>${numInput({ path: 'bonus.eduMerit.years' }, b.eduMerit.years, { placeholder: '예: 6' })}<span data-out="merit" class="cell-help">${this.outs.merit(S, R)}</span></label>
       </div>`;
     return `${head(this, S, R, '기타 교육활동')}
+      ${secnav('bonus-etc', [['mok', '목별 점수'], ['periods', '기간 활동'], ['awards', '입상 지도'], ['flags', '표창·인증·유공'], ['certs', '국가기술자격'], ['carried', '넘어온 점수']])}
       ${card('목별 점수', o('mok'), { id: 'sec-mok' })}
       ${card('기간으로 받는 활동(가~하목)', periodList, { id: 'sec-periods', caption: '가~아목은 같은 기간이면 하나만 인정돼요. 항목마다 인정하는 기간이 달라요.' })}
       ${card('전국 규모 대회 입상 지도(타목)', awardList, { id: 'sec-awards', caption: `금상 ${ETC.medal.금}, 은상 ${ETC.medal.은}, 동상 ${ETC.medal.동}점, 학년도마다 가장 높은 1회만 들어가요.` })}
@@ -1052,7 +1082,7 @@ const bonusGood = {
     calc(S, R) {
       const s = Math.max(0, num(S.bonus.goodClass.school) || 0);
       const r = Math.max(0, num(S.bonus.goodClass.region) || 0);
-      return `<p class="calc-line">${s}회 × ${GOOD_CLASS.school} + ${r}회 × ${GOOD_CLASS.region} = <span class="num">${(s * GOOD_CLASS.school + r * GOOD_CLASS.region).toFixed(4)}</span> → <b class="num">${f4(R.bonus.items.goodClass.v)}</b>점</p>`;
+      return sumLine('좋은수업', `${s}회 × ${GOOD_CLASS.school} + ${r}회 × ${GOOD_CLASS.region} = ${(s * GOOD_CLASS.school + r * GOOD_CLASS.region).toFixed(4)}`, f4(R.bonus.items.goodClass.v), R.bonus.items.goodClass.cap.toFixed(2));
     },
   },
   render(S, R) {
