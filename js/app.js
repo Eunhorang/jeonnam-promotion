@@ -78,6 +78,7 @@ function renderView({ focus = false, keepScroll = false } = {}) {
   const y = window.scrollY;
   main.innerHTML = v.render(S, R);
   document.title = route.view === 'overview' ? '전남 promotion · 교감 승진 평정 계산기' : `${v.title} · 전남 promotion`;
+  $('[data-ledger="title"]').textContent = v.title;
   if (keepScroll) window.scrollTo(0, y);
   else if (route.anchor) {
     const t = document.getElementById(`sec-${route.anchor}`);
@@ -162,8 +163,10 @@ function removeItem(list, id) {
   const [item] = arr.splice(i, 1);
   undoBuf = { list, item, index: i };
   renderAll({ keepScroll: true });
-  main.querySelector(`[data-action="add"][data-list="${list}"]`)?.focus();
+  // 되돌리기 단추는 문서 맨 끝에 있어 키보드로 멀다. 바로 그 단추로 옮기고, 알림이 닫히면 추가 단추로 돌려보낸다.
+  toastReturn = main.querySelector(`[data-action="add"][data-list="${list}"]`);
   showToast('한 줄을 지웠어요.', { undo: true });
+  $('#toastUndo').focus();
   queueSave();
 }
 
@@ -181,18 +184,32 @@ function undo() {
 
 /* ───── 알림과 확인 창 ───── */
 let toastTimer = null;
+let toastReturn = null;
+let toastWait = 3500;
 function showToast(text, { undo: canUndo = false } = {}) {
   const t = $('#toast');
   $('#toastText').textContent = text;
   $('#toastUndo').hidden = !canUndo;
   t.hidden = false;
+  if (!canUndo) toastReturn = null;
+  toastWait = canUndo ? 7000 : 3500;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, canUndo ? 7000 : 3500);
+  toastTimer = setTimeout(hideToast, toastWait);
 }
 function hideToast() {
-  $('#toast').hidden = true;
+  const t = $('#toast');
+  const inside = t.contains(document.activeElement);
+  t.hidden = true;
   if (!$('#toastUndo').hidden) undoBuf = null;
+  if (inside) toastReturn?.focus();
+  toastReturn = null;
 }
+// 알림에 포커스나 마우스가 있는 동안은 닫지 않는다. Esc는 닫기.
+$('#toast').addEventListener('focusin', () => clearTimeout(toastTimer));
+$('#toast').addEventListener('mouseenter', () => clearTimeout(toastTimer));
+$('#toast').addEventListener('focusout', () => { clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, toastWait); });
+$('#toast').addEventListener('mouseleave', () => { if (!$('#toast').contains(document.activeElement)) { clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, toastWait); } });
+$('#toast').addEventListener('keydown', (e) => { if (e.key === 'Escape') hideToast(); });
 
 function ask({ title, body, ok = '확인', danger = false }) {
   const d = $('#dlg');
