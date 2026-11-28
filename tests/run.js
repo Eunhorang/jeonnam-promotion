@@ -1,13 +1,15 @@
 // 계산 엔진 점검: node tests/run.js
 import assert from 'node:assert/strict';
 import * as D from '../js/dates.js';
-import { calculate, calcCareer, calcPerf, calcTraining, convertJobScore, qualPoints, jobWindowStart, contestPoints, timeToFill, estimateCutline, cutStanding } from '../js/calc.js';
-import { bonusMax } from '../js/rules.js';
+import { calculate, calcCareer, calcPerf, calcTraining, calcBonus, convertJobScore, qualPoints, jobWindowStart, contestPoints, timeToFill, estimateCutline, cutStanding } from '../js/calc.js';
+import { bonusMax, EVAL_DATES } from '../js/rules.js';
+import { normalize } from '../js/store.js';
 
 let passed = 0;
+let failed = 0;
 const near = (a, b, eps = 0.0005) => Math.abs(a - b) <= eps;
 function t(name, fn) {
-  try { fn(); passed++; } catch (e) { console.error('실패:', name); throw e; }
+  try { fn(); passed++; } catch (e) { failed++; console.error('실패:', name, '\n ', e.message.split('\n')[0]); }
 }
 
 t('기간 개월·일', () => {
@@ -170,4 +172,51 @@ t('예시 교사 전체 계산', () => {
   assert.equal(calculate({ evalDate: '2027-02-28', training: { firstGrade: { mode: 'exclude' } } }).cut.mid, 201.2);
 });
 
-console.log(`계산 엔진 점검 ${passed}개 통과`);
+t('기간: 시작한 날에 해당하는 날이 없는 달은 그달 말일에 한 달이 차요(민법 제160조)', () => {
+  assert.deepEqual(D.span('2024-01-31', '2024-02-29'), { months: 1, days: 0 });
+  assert.deepEqual(D.span('2024-03-31', '2024-04-30'), { months: 1, days: 0 });
+  assert.deepEqual(D.span('2023-01-29', '2023-02-28'), { months: 1, days: 0 });
+  assert.deepEqual(D.span('2023-01-29', '2023-02-27'), { months: 0, days: 30 });
+  assert.deepEqual(D.span('2023-08-31', '2024-02-29'), { months: 6, days: 0 });
+  assert.deepEqual(D.span('2023-08-31', '2023-10-01'), { months: 1, days: 1 });
+});
+
+t('30일 단위 일수는 30일이 되면 1개월로 올려요', () => {
+  assert.deepEqual(D.fromDays30(29.5), { months: 1, days: 0 });
+  assert.deepEqual(D.fromDays30(59.6), { months: 2, days: 0 });
+  assert.deepEqual(D.fromDays30(45), { months: 1, days: 15 });
+  assert.deepEqual(timeToFill(0.0119, [0.012, 0.0004]), { months: 1, days: 0 });
+});
+
+t('보직교사: 기본 1.0점을 채운 날(시작일이 31일)', () => {
+  const b = calcBonus({ posts: [{ id: 'p', start: '2019-03-31', end: null }] }, '2027-02-28', {}, { qual: 9 });
+  // 83개월 10일이면 0.996 + 0.004 = 1.0. 2019. 3. 31.부터 83개월은 2026. 2. 28.에 차고 10일 뒤
+  assert.equal(b.items.post.baseFullDate, '2026-03-10');
+  assert.deepEqual(D.span('2019-03-31', b.items.post.baseFullDate), { months: 83, days: 10 });
+});
+
+t('연구대회·전국대회 입상: 기준일 뒤 학년도는 빼요', () => {
+  const tr = calcTraining({ firstGrade: { score: 90 }, contests: [
+    { id: 'a', year: 2027, scope: '전국', grade: 1, people: 1 },
+    { id: 'b', year: 2026, scope: '시도', grade: 3, people: 1 },
+    { id: 'c', year: 2025.5, scope: '시도', grade: 1, people: 1 },
+  ] }, '2027-02-28');
+  assert.ok(near(tr.contest, 0.5));
+  assert.deepEqual(tr.counted, ['b']);
+  const b = calcBonus({ etcAwards: [{ year: 2027, medal: '금' }, { year: 2026, medal: '동' }] }, '2027-02-28', {}, { qual: 9 });
+  assert.ok(near(b.items.etc.v, 0.125));
+});
+
+t('저장본 정리: id 없는 줄에 id를 붙이고, 목록에 없는 기준일은 기본값으로', () => {
+  const s = normalize({ evalDate: '2026-02-28', career: [{ start: '2010-03-01' }, null, { id: 'x', start: '2008-03-01' }, { id: 'x', start: '2005-03-01' }], bonus: { posts: [{ start: '2019-03-01' }] } });
+  assert.ok(EVAL_DATES.includes(s.evalDate));
+  assert.equal(s.career.length, 3);
+  const ids = s.career.map((p) => p.id);
+  assert.ok(ids.every((id) => typeof id === 'string' && id));
+  assert.equal(new Set(ids).size, 3);
+  assert.ok(s.bonus.posts[0].id);
+  assert.equal(normalize({ evalDate: '2029-02-28' }).evalDate, '2029-02-28');
+});
+
+console.log(`계산 엔진 점검 ${passed}개 통과${failed ? `, ${failed}개 실패` : ''}`);
+if (failed) process.exit(1);

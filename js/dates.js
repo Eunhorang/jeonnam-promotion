@@ -46,20 +46,26 @@ export function addMonths(s, k) {
 export const minDate = (a, b) => (a < b ? a : b);
 export const maxDate = (a, b) => (a > b ? a : b);
 
-// 양 끝을 모두 넣은 기간의 개월·일 (예: 2008-03-01~2009-01-19 → 10개월 19일)
+// 시작일부터 k개월이 지난 다음 날(민법 제160조). 그달에 시작일과 같은 날이 없으면 그달 말일에 차므로 다음 달 1일.
+// 예: 2024-01-31부터 1개월 → 2024-03-01(2. 29.에 1개월이 참)
+export function monthStep(s, k) {
+  const { y, m, d } = parse(s);
+  const total = m - 1 + k;
+  const yy = y + Math.floor(total / 12);
+  const mm = ((total % 12) + 12) % 12 + 1;
+  if (d <= daysInMonth(yy, mm)) return iso(yy, mm, d);
+  return mm === 12 ? iso(yy + 1, 1, 1) : iso(yy, mm + 1, 1);
+}
+
+// 양 끝을 모두 넣은 기간의 개월·일 (예: 2008-03-01~2009-01-19 → 10개월 19일, 2024-01-31~2024-02-29 → 1개월)
 export function span(start, end) {
   if (!start || !end || end < start) return { months: 0, days: 0 };
   const after = addDays(end, 1);
   const S = parse(start);
   const E = parse(after);
   let months = (E.y - S.y) * 12 + (E.m - S.m);
-  if (E.d < S.d) months -= 1;
-  let anchor = addMonths(start, months);
-  while (anchor > after && months > 0) {
-    months -= 1;
-    anchor = addMonths(start, months);
-  }
-  return { months, days: toNum(after) - toNum(anchor) };
+  while (months > 0 && monthStep(start, months) > after) months -= 1;
+  return { months, days: toNum(after) - toNum(monthStep(start, months)) };
 }
 
 // 기간을 [from, to] 안으로 자른다. 겹치지 않으면 null.
@@ -75,8 +81,10 @@ export function spanDays30(sp) {
 }
 
 export function fromDays30(n) {
-  const months = Math.floor(n / 30 + 1e-9);
-  return { months, days: Math.round(n - months * 30) };
+  let months = Math.floor(n / 30 + 1e-9);
+  let days = Math.round(n - months * 30);
+  if (days >= 30) { months += 1; days -= 30; } // 29.5일처럼 반올림해 30일이 되면 1개월
+  return { months, days };
 }
 
 export function fmtSpan(sp) {

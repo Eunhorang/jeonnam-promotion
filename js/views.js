@@ -248,9 +248,10 @@ function hasAnyData(S) {
   const b = S.bonus;
   return S.career.length || Object.values(S.perf.scores).some((v) => num(v) !== null)
     || S.training.jobCourses.length || S.training.contests.length || num(S.training.firstGrade.score) !== null
-    || b.labs.length || b.islands.length || b.rural.length || b.posts.length || b.residence.length
+    || b.labs.length || b.abroad.length || b.certs.length || b.islands.length || b.rural.length || b.posts.length || b.residence.length
     || b.etcPeriods.length || b.etcAwards.length || num(b.credits.years4) || num(b.violence.years)
-    || num(b.goodClass.school) || num(b.eduMerit.years);
+    || num(b.goodClass.school) || num(b.goodClass.region) || num(b.eduMerit.years)
+    || (S.training.degree && S.training.degree !== 'none');
 }
 
 // 기준일마다 다시 계산한 결과. 같은 R에서는 한 번만 계산한다.
@@ -440,7 +441,10 @@ const career = {
       const p = S.career.find((x) => x.id === id);
       if (!p) return '';
       const sp = periodSpan(p, R.evalDate);
-      if (!sp) return D.isDate(p.start) ? '<span class="zero">기준일 뒤</span>' : dash();
+      if (!sp) {
+        if (!D.isDate(p.start)) return dash();
+        return p.start > R.evalDate ? '<span class="zero">기준일 뒤</span>' : '<span class="zero">끝난 날이 시작일보다 앞서요</span>';
+      }
       const r = Number(p.rate);
       return `${span(sp)}${r === 0.5 ? '<span class="rv-note"> · 50%</span>' : r === 0 ? '<span class="rv-note"> · 빼고 계산</span>' : ''}`;
     },
@@ -502,6 +506,9 @@ const perf = {
     use(S, R, y) {
       const p = R.perf;
       const yy = Number(y);
+      const raw = S.perf.scores[yy];
+      const n = num(raw);
+      if (raw !== undefined && raw !== null && String(raw).trim() !== '' && (n === null || n < 0 || n > 100)) return '<span class="zero">0~100 사이 숫자로 넣어 주세요</span>';
       if (!p.years.includes(yy)) {
         // 평정 기간 바로 앞 해: 빈 해를 채울 때 앞 점수로만 쓴다
         return Object.values(p.fillInfo).some((f) => f.beforeYear === yy) ? '빈 해를 채울 때 씀' : dash();
@@ -601,6 +608,7 @@ const training = {
       if (!c) return dash();
       const p = contestPoints(c);
       if (!Number(c.year)) return '<span class="zero">학년도 필요</span>';
+      if (Number(c.year) > D.schoolYearOf(R.evalDate)) return '<span class="zero">기준일 뒤</span>';
       const counted = R.training.counted.includes(id);
       return counted ? f4(p) : `<span class="zero">${p.toFixed(4)} · 같은 해 더 높은 실적</span>`;
     },
@@ -956,6 +964,7 @@ const bonusEtc = {
     arow(S, R, id) {
       const a = S.bonus.etcAwards.find((x) => x.id === id);
       if (!a || !Number(a.year)) return dash();
+      if (Number(a.year) > D.schoolYearOf(R.evalDate)) return '<span class="zero">기준일 뒤</span>';
       return f4(ETC.medal[a.medal] || 0);
     },
     carried(S, R) {

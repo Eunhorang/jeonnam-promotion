@@ -1,4 +1,6 @@
 // 입력값 저장: 이 브라우저의 localStorage에만 둔다. 다른 기기로는 JSON 파일로 옮긴다.
+import { EVAL_DATES } from './rules.js';
+
 const KEY = 'jeonnam-promotion/v1';
 
 export function uid() {
@@ -79,8 +81,25 @@ function fill(base, saved) {
   return saved === undefined ? base : saved;
 }
 
+// 목록의 줄은 id로 찾아 고치고 지운다. 손으로 만든 파일처럼 id가 없거나 겹치면 새로 붙인다.
+function fixIds(arr) {
+  const seen = new Set();
+  return arr.filter((it) => it && typeof it === 'object' && !Array.isArray(it)).map((it) => {
+    let id = typeof it.id === 'string' && it.id ? it.id : (typeof it.id === 'number' ? String(it.id) : '');
+    while (!id || seen.has(id)) id = uid();
+    seen.add(id);
+    return id === it.id ? it : { ...it, id };
+  });
+}
+
 export function normalize(raw) {
-  return fill(emptyState(), raw || {});
+  const s = fill(emptyState(), raw || {});
+  s.career = fixIds(s.career);
+  for (const k of ['jobCourses', 'contests']) s.training[k] = fixIds(s.training[k]);
+  for (const k of Object.keys(s.bonus)) if (Array.isArray(s.bonus[k])) s.bonus[k] = fixIds(s.bonus[k]);
+  // 고를 수 있는 기준일이 아니면(옛 파일 등) 기본 기준일로 연다.
+  if (!EVAL_DATES.includes(s.evalDate)) s.evalDate = emptyState().evalDate;
+  return s;
 }
 
 export function load() {

@@ -45,7 +45,7 @@ export function timeToFill(remaining, rate) {
   const months = Math.floor(remaining / rate[0] + EPS);
   const rest = remaining - months * rate[0];
   const days = rest > EPS ? Math.ceil(rest / rate[1] - EPS) : 0;
-  return { months, days };
+  return days >= 30 ? { months: months + 1, days: 0 } : { months, days };
 }
 
 /* ───────── 경력평정(70) ───────── */
@@ -217,11 +217,12 @@ export function calcTraining(t, evalDate) {
     job += TRAINING.jobPerCourse * best.conv / 100;
     job += TRAINING.jobPerCourse * Math.min(2, okList.length - 1);
   }
+  const lastYear = D.schoolYearOf(evalDate); // 기준일이 든 학년도까지만 실적으로 셈
   const byYear = {};
   for (const c of t?.contests || []) {
     const p = contestPoints(c);
     const y = Number(c.year);
-    if (!p || !y) continue;
+    if (!p || !Number.isInteger(y) || y < 1 || y > lastYear) continue;
     if (!byYear[y] || p > byYear[y].p) byYear[y] = { p, id: c.id };
   }
   const contest = Object.values(byYear).reduce((a, o) => a + o.p, 0);
@@ -345,7 +346,7 @@ export function calcBonus(b, evalDate, opts = {}, training) {
       const v = pts(D.span(cur.start, cur.end), POST.base.rate);
       if (postBase + v <= POST.base.cap + EPS) { postBase += v; continue; }
       const need = timeToFill(POST.base.cap - postBase, POST.base.rate);
-      const fullDay = D.addDays(D.addMonths(cur.start, need.months), need.days - 1);
+      const fullDay = D.addDays(D.monthStep(cur.start, need.months), need.days - 1);
       postBase = POST.base.cap;
       baseFullDate = fullDay;
       const restStart = D.addDays(fullDay, 1);
@@ -407,10 +408,11 @@ export function calcBonus(b, evalDate, opts = {}, training) {
   if (overlaps(etcNorm)) warnings.push('기타 교육활동 가~아목은 같은 기간이면 하나만 인정돼요.');
   // 타목: 학년도마다 가장 높은 1회
   const medalByYear = {};
+  const lastYear = D.schoolYearOf(evalDate);
   for (const a of b?.etcAwards || []) {
     const v = ETC.medal[a.medal] || 0;
     const y = Number(a.year);
-    if (!v || !y) continue;
+    if (!v || !Number.isInteger(y) || y < 1 || y > lastYear) continue;
     medalByYear[y] = Math.max(medalByYear[y] || 0, v);
   }
   for (const [y, v] of Object.entries(medalByYear)) addMok('타', Number(y) <= 2008 ? v : 0, Number(y) <= 2008 ? 0 : v);

@@ -16,7 +16,9 @@ setSavedAt(S.savedAt ? new Date(S.savedAt) : null);
 
 /* ───── 주소(#/화면/구역) ───── */
 function parseRoute() {
-  const h = decodeURIComponent(location.hash || '').replace(/^#\/?/, '');
+  let h = location.hash || '';
+  try { h = decodeURIComponent(h); } catch { /* 잘못된 %-부호는 그대로 둔다 */ }
+  h = h.replace(/^#\/?/, '');
   const [name = '', anchor = ''] = h.split('/');
   const view = VIEWS[name] ? name : 'overview';
   return { view, anchor, hash: `#/${view === 'overview' ? '' : h}` };
@@ -181,11 +183,15 @@ function undo() {
 
 /* ───── 알림과 확인 창 ───── */
 let toastTimer = null;
+let toastTextTimer = null;
 function showToast(text, { undo: canUndo = false } = {}) {
   const t = $('#toast');
-  $('#toastText').textContent = text;
   $('#toastUndo').hidden = !canUndo;
+  // 알림 칸이 먼저 보인 다음에 글을 넣어야 화면 읽기 프로그램이 읽어 준다.
+  $('#toastText').textContent = '';
   t.hidden = false;
+  clearTimeout(toastTextTimer);
+  toastTextTimer = setTimeout(() => { $('#toastText').textContent = text; }, 60);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, canUndo ? 7000 : 3500);
 }
@@ -313,6 +319,12 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('click', (e) => {
+  // '본문으로 건너뛰기'는 주소(#/화면)를 바꾸지 않고 본문으로 포커스만 옮긴다.
+  if (e.target.closest('a.skip')) {
+    e.preventDefault();
+    (main.querySelector('h1') || main).focus();
+    return;
+  }
   const b = e.target.closest('[data-action]');
   if (!b) {
     // 전망 표는 줄 어디를 눌러도 그 기준일로 바꾼다.
